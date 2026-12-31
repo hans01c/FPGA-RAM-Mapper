@@ -1,0 +1,21 @@
+# Build output
+/mapper
+*.exe
+*.o
+*.obj
+
+# Generated mappings
+results/*
+!results/.gitkeep
+
+# Course-provided checker binaries (not ours to redistribute)
+tools/*
+!tools/README.md
+
+# Original lab report (contains student number; a redacted copy is tracked)
+docs/report.pdf
+
+# Editor / OS
+.vscode/
+.DS_Store
+Thumbs.db
