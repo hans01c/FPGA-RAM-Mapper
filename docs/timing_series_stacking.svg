@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 580" width="960" height="580" font-family="Segoe UI, Arial, sans-serif" font-size="13" role="img" aria-label="Timing of two block RAMs in series: writes are steered by address bit 8, and read data appears one cycle after the address, after the output multiplexer.">
+<rect width="960" height="580" fill="#ffffff"/>
+<line x1="150" y1="62" x2="150" y2="536" stroke="#cbd5e1" stroke-dasharray="3 4"/>
+<line x1="280" y1="62" x2="280" y2="536" stroke="#cbd5e1" stroke-dasharray="3 4"/>
+<line x1="410" y1="62" x2="410" y2="536" stroke="#cbd5e1" stroke-dasharray="3 4"/>
+<line x1="540" y1="62" x2="540" y2="536" stroke="#cbd5e1" stroke-dasharray="3 4"/>
+<line x1="670" y1="62" x2="670" y2="536" stroke="#cbd5e1" stroke-dasharray="3 4"/>
+<line x1="800" y1="62" x2="800" y2="536" stroke="#cbd5e1" stroke-dasharray="3 4"/>
+<line x1="930" y1="62" x2="930" y2="536" stroke="#cbd5e1" stroke-dasharray="3 4"/>
+<text x="215.0" y="34" text-anchor="middle" fill="#1f2937" font-weight="600" font-size="13">idle</text>
+<text x="215.0" y="52" text-anchor="middle" fill="#64748b" font-weight="400" font-size="11">cycle 0</text>
+<text x="345.0" y="34" text-anchor="middle" fill="#1f2937" font-weight="600" font-size="13">write 0x005</text>
+<text x="345.0" y="52" text-anchor="middle" fill="#64748b" font-weight="400" font-size="11">cycle 1</text>
+<text x="475.0" y="34" text-anchor="middle" fill="#1f2937" font-weight="600" font-size="13">write 0x105</text>
+<text x="475.0" y="52" text-anchor="middle" fill="#64748b" font-weight="400" font-size="11">cycle 2</text>
+<text x="605.0" y="34" text-anchor="middle" fill="#1f2937" font-weight="600" font-size="13">read 0x005</text>
+<text x="605.0" y="52" text-anchor="middle" fill="#64748b" font-weight="400" font-size="11">cycle 3</text>
+<text x="735.0" y="34" text-anchor="middle" fill="#1f2937" font-weight="600" font-size="13">read 0x105</text>
+<text x="735.0" y="52" text-anchor="middle" fill="#64748b" font-weight="400" font-size="11">cycle 4</text>
+<text x="865.0" y="34" text-anchor="middle" fill="#1f2937" font-weight="600" font-size="13">idle</text>
+<text x="865.0" y="52" text-anchor="middle" fill="#64748b" font-weight="400" font-size="11">cycle 5</text>
+<text x="136" y="88" text-anchor="end" fill="#1f2937" font-weight="600" font-size="13">clk</text>
+<text x="136" y="134" text-anchor="end" fill="#1f2937" font-weight="600" font-size="13">addr[8:0]</text>
+<text x="136" y="180" text-anchor="end" fill="#1f2937" font-weight="600" font-size="13">we</text>
+<text x="136" y="226" text-anchor="end" fill="#1f2937" font-weight="600" font-size="13">din[15:0]</text>
+<text x="136" y="272" text-anchor="end" fill="#1f2937" font-weight="600" font-size="13">we0 (block 0)</text>
+<text x="136" y="318" text-anchor="end" fill="#1f2937" font-weight="600" font-size="13">we1 (block 1)</text>
+<text x="136" y="364" text-anchor="end" fill="#1f2937" font-weight="600" font-size="13">q0 (block 0)</text>
+<text x="136" y="410" text-anchor="end" fill="#1f2937" font-weight="600" font-size="13">q1 (block 1)</text>
+<text x="136" y="456" text-anchor="end" fill="#1f2937" font-weight="600" font-size="13">sel_q</text>
+<text x="136" y="502" text-anchor="end" fill="#1f2937" font-weight="600" font-size="13">dout[15:0]</text>
+<path d="M150 96V70H215.0V96H280V70H345.0V96H410V70H475.0V96H540V70H605.0V96H670V70H735.0V96H800V70H865.0V96H930" fill="none" stroke="#1f2937" stroke-width="1.8" stroke-linejoin="round"/>
+<path d="M150 116L150 116H281L286 129.0L281 142H150Z" fill="#e2e8f0" stroke="#1f2937" stroke-width="1.5" stroke-linejoin="round"/>
+<text x="218.0" y="134" text-anchor="middle" fill="#64748b" font-weight="400" font-size="11">don’t care</text>
+<path d="M286 129.0L291 116H411L416 129.0L411 142H291Z" fill="#bfdbfe" stroke="#1f2937" stroke-width="1.5" stroke-linejoin="round"/>
+<text x="351.0" y="134" text-anchor="middle" fill="#1f2937" font-weight="400" font-size="13">0x005</text>
+<path d="M416 129.0L421 116H541L546 129.0L541 142H421Z" fill="#fed7aa" stroke="#1f2937" stroke-width="1.5" stroke-linejoin="round"/>
+<text x="481.0" y="134" text-anchor="middle" fill="#1f2937" font-weight="400" font-size="13">0x105</text>
+<path d="M546 129.0L551 116H671L676 129.0L671 142H551Z" fill="#bfdbfe" stroke="#1f2937" stroke-width="1.5" stroke-linejoin="round"/>
+<text x="611.0" y="134" text-anchor="middle" fill="#1f2937" font-weight="400" font-size="13">0x005</text>
+<path d="M676 129.0L681 116H801L806 129.0L801 142H681Z" fill="#fed7aa" stroke="#1f2937" stroke-width="1.5" stroke-linejoin="round"/>
+<text x="741.0" y="134" text-anchor="middle" fill="#1f2937" font-weight="400" font-size="13">0x105</text>
+<path d="M806 129.0L811 116H930V142H811Z" fill="#e2e8f0" stroke="#1f2937" stroke-width="1.5" stroke-linejoin="round"/>
+<text x="868.0" y="134" text-anchor="middle" fill="#64748b" font-weight="400" font-size="11">don’t care</text>
+<path d="M150 188H286L292 162H546L552 188H930" fill="none" stroke="#1f2937" stroke-width="1.8" stroke-linejoin="round"/>
+<path d="M150 208L150 208H281L286 221.0L281 234H150Z" fill="#e2e8f0" stroke="#1f2937" stroke-width="1.5" stroke-linejoin="round"/>
+<text x="218.0" y="226" text-anchor="middle" fill="#64748b" font-weight="400" font-size="11">don’t care</text>
+<path d="M286 221.0L291 208H411L416 221.0L411 234H291Z" fill="#bfdbfe" stroke="#1f2937" stroke-width="1.5" stroke-linejoin="round"/>
+<text x="351.0" y="226" text-anchor="middle" fill="#1f2937" font-weight="400" font-size="13">A</text>
+<path d="M416 221.0L421 208H541L546 221.0L541 234H421Z" fill="#fed7aa" stroke="#1f2937" stroke-width="1.5" stroke-linejoin="round"/>
+<text x="481.0" y="226" text-anchor="middle" fill="#1f2937" font-weight="400" font-size="13">B</text>
+<path d="M546 221.0L551 208H930V234H551Z" fill="#e2e8f0" stroke="#1f2937" stroke-width="1.5" stroke-linejoin="round"/>
+<text x="738.0" y="226" text-anchor="middle" fill="#64748b" font-weight="400" font-size="11">don’t care</text>
+<path d="M150 280H294L300 254H424L430 280H930" fill="none" stroke="#1f2937" stroke-width="1.8" stroke-linejoin="round"/>
+<path d="M150 326H424L430 300H554L560 326H930" fill="none" stroke="#1f2937" stroke-width="1.8" stroke-linejoin="round"/>
+<path d="M150 346L150 346H685L690 359.0L685 372H150Z" fill="#e2e8f0" stroke="#1f2937" stroke-width="1.5" stroke-linejoin="round"/>
+<text x="420.0" y="364" text-anchor="middle" fill="#64748b" font-weight="400" font-size="11">don’t care</text>
+<path d="M690 359.0L695 346H930V372H695Z" fill="#bfdbfe" stroke="#1f2937" stroke-width="1.5" stroke-linejoin="round"/>
+<text x="810.0" y="364" text-anchor="middle" fill="#1f2937" font-weight="400" font-size="13">A</text>
+<path d="M150 392L150 392H685L690 405.0L685 418H150Z" fill="#e2e8f0" stroke="#1f2937" stroke-width="1.5" stroke-linejoin="round"/>
+<text x="420.0" y="410" text-anchor="middle" fill="#64748b" font-weight="400" font-size="11">don’t care</text>
+<path d="M690 405.0L695 392H930V418H695Z" fill="#fed7aa" stroke="#1f2937" stroke-width="1.5" stroke-linejoin="round"/>
+<text x="810.0" y="410" text-anchor="middle" fill="#1f2937" font-weight="400" font-size="13">B</text>
+<path d="M150 438L150 438H673L678 451.0L673 464H150Z" fill="#e2e8f0" stroke="#1f2937" stroke-width="1.5" stroke-linejoin="round"/>
+<text x="414.0" y="456" text-anchor="middle" fill="#64748b" font-weight="400" font-size="11">don’t care</text>
+<path d="M678 451.0L683 438H803L808 451.0L803 464H683Z" fill="#bfdbfe" stroke="#1f2937" stroke-width="1.5" stroke-linejoin="round"/>
+<text x="743.0" y="456" text-anchor="middle" fill="#1f2937" font-weight="400" font-size="13">0</text>
+<path d="M808 451.0L813 438H930V464H813Z" fill="#fed7aa" stroke="#1f2937" stroke-width="1.5" stroke-linejoin="round"/>
+<text x="869.0" y="456" text-anchor="middle" fill="#1f2937" font-weight="400" font-size="13">1</text>
+<path d="M150 484L150 484H703L708 497.0L703 510H150Z" fill="#e2e8f0" stroke="#1f2937" stroke-width="1.5" stroke-linejoin="round"/>
+<text x="429.0" y="502" text-anchor="middle" fill="#64748b" font-weight="400" font-size="11">don’t care</text>
+<path d="M708 497.0L713 484H833L838 497.0L833 510H713Z" fill="#bfdbfe" stroke="#1f2937" stroke-width="1.5" stroke-linejoin="round"/>
+<text x="773.0" y="502" text-anchor="middle" fill="#1f2937" font-weight="400" font-size="13">A</text>
+<path d="M838 497.0L843 484H930V510H843Z" fill="#fed7aa" stroke="#1f2937" stroke-width="1.5" stroke-linejoin="round"/>
+<text x="884.0" y="502" text-anchor="middle" fill="#1f2937" font-weight="400" font-size="13">B</text>
+<path d="M690 518V526M690 522H708M708 518V526" stroke="#b91c1c" stroke-width="1.6" fill="none"/>
+<text x="716" y="527" text-anchor="start" fill="#b91c1c" font-weight="600" font-size="12">extra multiplexer delay</text>
+</svg>

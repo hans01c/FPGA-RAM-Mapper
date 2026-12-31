@@ -24,6 +24,72 @@ a block RAM's widest configuration is unavailable in true dual-port mode.
 
 All 69 circuits map in about 3 seconds.
 
+### Flowchart
+
+```mermaid
+flowchart TD
+    A([Start]) --> B[Read logical RAMs and logic block counts]
+    B --> C{Arguments valid?}
+    C -- no --> X([Print error or usage, exit])
+    C -- yes --> D[Build the physical RAM types and their depth × width options]
+    D --> E[Take the next circuit]
+
+    subgraph G [Greedy pass]
+        F[List the legal options for the next logical RAM] --> F1{Any option?}
+        F1 -- yes --> F2[Choose the option needing the fewest logic blocks]
+        F2 --> F3{More RAMs?}
+        F3 -- yes --> F
+    end
+
+    subgraph SA [Simulated annealing]
+        H{Moves left, and chip larger<br/>than the original logic?}
+        H -- yes --> I[Move a random RAM to a random option]
+        I --> J{Cheaper, or accepted<br/>by temperature?}
+        J -- yes --> K[Keep the move, and record the mapping if it is the best]
+        J -- no --> L[Undo the move]
+        K --> H
+        L --> H
+    end
+
+    E --> F
+    F1 -- no --> X2([Print error, exit])
+    F3 -- no --> H
+    H -- no --> M[Compute chip area from the best mapping]
+    M --> N{More circuits?}
+    N -- yes --> E
+    N -- no --> O[Write mapping and area files, print geometric average]
+    O --> P([End])
+```
+
+### Stacking block RAMs in series
+
+When a logical RAM is deeper than one physical block, the mapper stacks blocks in series. This
+example builds a 512 × 16 RAM from two 4 Kbit blocks configured as 256 × 16. It costs 17 extra LUTs:
+1 for the decoder and 16 for the multiplexer.
+
+```mermaid
+flowchart LR
+    AD["addr[8:0]"] -- "addr[7:0]" --> B0["Block 0<br/>256 × 16"]
+    AD -- "addr[7:0]" --> B1["Block 1<br/>256 × 16"]
+    AD -- "addr[8]" --> DEC["Decoder<br/>1 LUT"]
+    WE[we] --> DEC
+    DEC -- we0 --> B0
+    DEC -- we1 --> B1
+    DI["din[15:0]"] --> B0
+    DI --> B1
+    AD -- "addr[8]" --> R[Register]
+    B0 -- q0 --> M["2:1 multiplexer<br/>16 LUTs"]
+    B1 -- q1 --> M
+    R -- sel_q --> M
+    M --> DO["dout[15:0]"]
+```
+
+![Timing diagram of two block RAMs in series](docs/timing_series_stacking.svg)
+
+Bit 8 of the address steers each write to one block. On a read, both blocks respond one cycle later
+and the registered bit 8 selects the output, so the multiplexer adds delay after the block RAM. The
+waveform is illustrative, not simulated: the mapper models the area of this logic, not its delay.
+
 ## Results
 
 Geometric average area over the 69 circuits, in minimum-width transistor areas. Every mapping passes
@@ -62,11 +128,61 @@ Blocks of 4–8 Kbit are the most area-efficient; larger ones waste capacity on 
 src/       Mapper source (main.cpp, circuit.cpp, circuit.h)
 data/      Benchmark inputs: logical RAMs and logic block counts per circuit
 results/   Generated mapping and area files (not tracked)
-docs/      Lab report (PDF)
+docs/      Lab report (PDF) and timing diagram
 tools/     Place the course-provided checker here (not included)
 archive/   Original greedy-only version, for reference (not built)
 Makefile   Build and example run targets
 ```
+
+### Code structure
+
+```mermaid
+flowchart LR
+    subgraph IN [data/]
+        LR[logical_rams.txt]
+        LB[logic_block_count.txt]
+    end
+
+    subgraph MAIN [main.cpp]
+        M["main()<br/>arguments and mode"]
+        PI["parse_input_file()"]
+        OM["output_mapping_result()"]
+        OA["output_my_area()"]
+    end
+
+    subgraph CIR [circuit.cpp]
+        CR["construct_resource()"]
+        PM["perform_basic_circuit_mapper()<br/>greedy + annealing"]
+        LC["list_candidates()"]
+        SL["stacking_luts()"]
+        RL["required_lbs()"]
+        CA["chip_area()"]
+    end
+
+    subgraph OUT [results/]
+        MF[mapping_*.txt]
+        AF[area_mapping_*.txt]
+    end
+
+    CK[Course checker]
+
+    LR --> PI
+    LB --> PI
+    PI -- "circuits, logicRam" --> PM
+    M -- input_config --> CR
+    CR -- "resource list" --> PM
+    PM -. calls .-> LC
+    LC -. calls .-> SL
+    PM -. calls .-> RL
+    PM -. calls .-> CA
+    PM -- mappedRam --> OM
+    PM -- "circuit area" --> OA
+    OM --> MF
+    OA --> AF
+    MF --> CK
+```
+
+Solid arrows are data; dotted arrows are function calls.
 
 ## Build
 
