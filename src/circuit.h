@@ -12,6 +12,7 @@
 #include <ctime>
 #include <cmath>
 #include <algorithm>
+#include <random>
 
 using namespace std;
 
@@ -161,9 +162,6 @@ extern vector<resource> arch_resource_list;
 void construct_resource(vector<resource>& resource_list, operationType op, input_config input_pack);
 
 void perform_basic_circuit_mapper(vector<circuit>& logic_circuit_list, vector<resource>& resource_list);
-
-void perform_advanced_core_mapper(vector<circuit>& logic_circuit_list, vector<resource>& resource_list, operationType op,
-        vector<unsigned int>ratio_list);
 
 #endif //LAB3_IMPLEMENTATION_CIRCUIT_H
 

@@ -1,23 +1,60 @@
 # FPGA RAM Mapper
 
 A C++ tool that maps the logical RAMs of a circuit onto the physical memory blocks of an FPGA
-(LUTRAM and block RAM) while greedily minimizing estimated chip area.
+(LUTRAM and block RAM) while minimizing estimated chip area, using a greedy pass followed by
+simulated annealing.
 
 **Course:** ECE1756, University of Toronto, Fall 2025 (Lab 3: RAM Mapping and RAM Architecture)  
 **Author:** Kuan-Yu Chang
 
 ## How it works
 
-For each logical RAM in each of the 69 benchmark circuits, the mapper:
+For each of the 69 benchmark circuits, the mapper:
 
-1. Tries every physical RAM type in the target architecture, at every legal depth × width configuration.
-2. Works out how many blocks are needed in parallel (for width) and in series (for depth), plus
-   the extra LUTs for the decoders and multiplexers that series stacking requires.
-3. Estimates the total circuit area with that choice and keeps the cheapest one.
+1. **Lists the options** for every logical RAM: each physical RAM type at each legal depth × width,
+   with the blocks needed in parallel (for width) and in series (for depth, at most 16), plus the
+   extra LUTs for the decoders and multiplexers that series stacking requires.
+2. **Maps greedily**, giving each RAM the option that needs the smallest chip so far.
+3. **Refines with simulated annealing**, repeatedly moving a random RAM to another option. This can
+   undo early greedy choices. The random seed is fixed, so runs are repeatable.
 
-Port-mode rules are enforced: LUTRAM cannot implement true dual-port RAMs, and a block RAM's
-widest configuration is unavailable in true dual-port mode. With *N* logical RAMs and *M*
-physical configurations, the running time is O(N·M); all 69 circuits map in well under a second.
+Chip size is set by whichever resource runs out first: logic blocks, LUTRAM-capable logic blocks, or
+any type of block RAM. Port-mode rules are enforced: LUTRAM cannot implement true dual-port RAMs, and
+a block RAM's widest configuration is unavailable in true dual-port mode.
+
+All 69 circuits map in about 3 seconds.
+
+## Results
+
+Geometric average area over the 69 circuits, in minimum-width transistor areas. Every mapping passes
+the course checker, and the mapper's own area figures match the checker's.
+
+| Architecture | Mapper | Area | Change |
+|---|---|---|---|
+| Stratix IV-like (8K + 128K, half of LBs support LUTRAM) | Greedy (original submission) | 2.147e8 | – |
+| Stratix IV-like | Greedy + annealing | 2.033e8 | −5.3% |
+| One block RAM: 8K × 16 wide, ratio 7; 1 in 5 LBs support LUTRAM | Greedy + annealing | 1.939e8 | −9.7% |
+| **Two block RAMs: 4K × 16 wide, ratio 10, and 32K × 32 wide, ratio 40; 1 in 5 LBs support LUTRAM** | Greedy + annealing | **1.915e8** | **−10.8%** |
+
+The last two architectures come from an automated search over block RAM size, width and ratio and the
+share of LUTRAM. They were tuned on these same circuits: when the search saw only half of them, the
+two-block-RAM architecture it found saved about 4% over Stratix IV on the other half (estimated from
+lower bounds, with the mapper held equal). The model covers area only, not delay or routing.
+
+### One block RAM type
+
+| Block RAM | Without LUTRAM: width, ratio | Area | With LUTRAM (1 in 2 LBs): width, ratio | Area |
+|---|---|---|---|---|
+| 1 Kbit | 4, 1 | 2.498e8 | 2, 1 | 2.385e8 |
+| 2 Kbit | 16, 2 | 2.347e8 | 8, 2 | 2.180e8 |
+| 4 Kbit | 16, 4 | 2.172e8 | 16, 4 | **2.064e8** |
+| 8 Kbit | 32, 6 | **2.141e8** | 32, 6 | 2.088e8 |
+| 16 Kbit | 32, 8 | 2.215e8 | 32, 8 | 2.106e8 |
+| 32 Kbit | 64, 12 | 2.427e8 | 64, 15 | 2.165e8 |
+| 64 Kbit | 64, 16 | 2.841e8 | 64, 30 | 2.221e8 |
+| 128 Kbit | 128, 25 | 3.519e8 | 64, 40 | 2.502e8 |
+
+Blocks of 4–8 Kbit are the most area-efficient; larger ones waste capacity on these circuits.
 
 ## Repository layout
 
@@ -27,6 +64,7 @@ data/      Benchmark inputs: logical RAMs and logic block counts per circuit
 results/   Generated mapping and area files (not tracked)
 docs/      Lab report (PDF)
 tools/     Place the course-provided checker here (not included)
+archive/   Original greedy-only version, for reference (not built)
 Makefile   Build and example run targets
 ```
 
@@ -51,11 +89,13 @@ Run from the repository root (`.\mapper` in PowerShell):
 |---|---|---|
 | `1` | Stratix IV-like: LUTRAM + 8 Kbit + 128 Kbit block RAM | `./mapper 1` |
 | `2` | One block RAM type, no LUTRAM | `./mapper 2 8192 32 10` |
-| `3` | One block RAM type, with LUTRAM | `./mapper 3 8192 32 10` |
-| `4` | Two block RAM types, with LUTRAM | `./mapper 4 2 8192 32 10 131072 128 300` |
+| `3` | One block RAM type, with LUTRAM | `./mapper 3 8192 32 10` or `./mapper 3 8192 16 7 5` |
+| `4` | Two block RAM types, with LUTRAM | `./mapper 4 5 4096 16 10 32768 32 40` |
 
-Modes 2 and 3 take `<size in bits> <max width> <ratio>`. Mode 4 takes `<LUTRAM ratio>` followed by
-those three values for each block RAM type. A ratio of 10 means one block RAM per 10 logic blocks.
+Modes 2 and 3 take `<size in bits> <max width> <ratio>`; mode 3 also accepts an optional
+`<LUTRAM ratio>` (default 2). Mode 4 takes `<LUTRAM ratio>` followed by the three values for each
+block RAM type. A block RAM ratio of 10 means one block RAM per 10 logic blocks. A LUTRAM ratio of 5
+means one in 5 logic blocks supports LUTRAM.
 
 Each run writes two files to `results/`:
 
@@ -70,15 +110,24 @@ With the course checker in `tools/`, `-d` checks against the default Stratix IV-
 ./tools/checker -d data/logical_rams.txt data/logic_block_count.txt results/mapping_STRATXIV.txt
 ```
 
+For other architectures, describe each block RAM with `-b <size> <max width> <ratio> 1`. If LUTRAM is
+used, add `-l <A> 1`, where `A` is the LUTRAM ratio minus one:
+
+```bash
+./tools/checker -l 4 1 -b 4096 16 10 1 -b 32768 32 40 1 data/logical_rams.txt \
+    data/logic_block_count.txt results/mapping_MBWITHLUTRAM_5_4096_16_10_32768_32_40.txt
+```
+
 ## Report
 
-The [lab report](docs/FPGA_RAM_Mapper_Report.pdf) covers the algorithm, its complexity, and how
-block RAM size affects area with and without LUTRAM support. Its checker output and area figures
-date from the original submission and may differ from what the current code produces.
+The [lab report](docs/FPGA_RAM_Mapper_Report.pdf) is the original course submission and describes the
+greedy mapper only. **Its Tables 1 and 2 are incorrect:** the areas are far too high, and the
+conclusion that larger block RAMs are always better does not hold. The mapper priced every custom
+block RAM as a 128 Kbit one. Use the results above instead.
 
 ## Known limitations
 
-- The mapper allows up to 64 blocks in series, but the checker accepts at most 16, so some
-  circuits currently fail validation.
-- The area estimate always uses the Stratix IV-like block RAM sizes and ratios, so in modes 2–4
-  the mapper's own area figures do not reflect custom block RAM parameters.
+- Only area is modelled. Deeper series stacking with small block RAMs may cost speed.
+- Each physical block holds one logical RAM; packing two small RAMs into one block is not attempted.
+- Annealing is a heuristic. For the Stratix IV-like architecture, the result is about 2% above a
+  computed lower bound.

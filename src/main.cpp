@@ -16,14 +16,15 @@ static void print_usage() {
     cout << "    No LUTRAM, single BRAM config.\n";
     cout << "    Example: mapper 2 8192 32 10\n";
     cout << "\n";
-    cout << "  mapper 3 <BRAM_SIZE> <MAX_WIDTH> <RATIO>\n";
-    cout << "    With LUTRAM, single BRAM config.\n";
+    cout << "  mapper 3 <BRAM_SIZE> <MAX_WIDTH> <RATIO> [LUTRAM_RATIO]\n";
+    cout << "    With LUTRAM, single BRAM config. LUTRAM_RATIO defaults to 2.\n";
     cout << "    Example: mapper 3 8192 32 10\n";
     cout << "\n";
     cout << "  mapper 4 <LUTRAM_RATIO> <BRAM1_SIZE> <BRAM1_MAX_WIDTH> <BRAM1_RATIO> <BRAM2_SIZE> <BRAM2_MAX_WIDTH> <BRAM2_RATIO>\n";
     cout << "    Multi-bank with LUTRAM.\n";
     cout << "    Example: mapper 4 2 8192 32 10 131072 128 300\n";
     cout << "\n";
+    cout << "RATIO: one BRAM per RATIO logic blocks. LUTRAM_RATIO: one LUTRAM-capable logic block per LUTRAM_RATIO.\n";
     cout << "Run from the repository root: inputs are read from data/, outputs are written to results/.\n";
 }
 
@@ -50,7 +51,7 @@ int main(int argc, char **argv) {
     vector<unsigned int> size_vec;
     vector<unsigned int> mwidth_vec;
     vector<unsigned int> bratio_vec;
-    double lutram_ratio = 0.0;
+    double lutram_ratio = 2.0; // one in two logic blocks supports LUTRAM
     vector<unsigned int> ratio_map;
     if(input_arg == 1){
         cout<<"Running program for structure: STRATIX-IV"<<endl;
@@ -77,7 +78,12 @@ int main(int argc, char **argv) {
                 <<" with Max Width: "<<mwidth_vec[0]<<" with ratio: "<<bratio_vec[0]<<endl;
             my_op = WITH_LUTRAM;
             mapping_outname = "mapping_WITHLUTRAM_" + to_string(size_vec[0]) + "_" + to_string(mwidth_vec[0]) + "_" +
-                              to_string(bratio_vec[0]) + ".txt";
+                              to_string(bratio_vec[0]);
+            if(argc > 5){
+                lutram_ratio = atoi(argv[5]);
+                mapping_outname += "_LUTRAM_" + to_string(int(lutram_ratio));
+            }
+            mapping_outname += ".txt";
         }
         cout<<"my output name would be "<<mapping_outname<<endl;
     }else if(input_arg == 4){
@@ -113,6 +119,16 @@ int main(int argc, char **argv) {
         return 0;
     }
 
+    bool valid = lutram_ratio >= 1;
+    for(size_t i = 0; i < size_vec.size(); i++){
+        valid = valid && (int)size_vec[i] > 0 && (int)mwidth_vec[i] > 0 && (int)bratio_vec[i] > 0
+                && mwidth_vec[i] <= size_vec[i];
+    }
+    if(!valid){
+        cerr<<"Error: sizes, widths and ratios must be positive integers, with width <= size."<<endl;
+        return 1;
+    }
+
     //prepare physical ram resource for the type of architecture that input specified
     vector<resource> arc_resource_list;
     construct_resource(arc_resource_list, my_op, input_config(size_vec, mwidth_vec, bratio_vec, lutram_ratio));
@@ -128,7 +144,7 @@ int main(int argc, char **argv) {
 
     auto t_end = std::chrono::steady_clock::now();
     double time_used = std::chrono::duration_cast<std::chrono::milliseconds>(t_end - t_start).count();
-    cout<<"CPU runtime of the program: "<<time_used<<endl;
+    cout<<"Runtime of the program: "<<time_used<<" ms"<<endl;
 
     return 0;
 }
@@ -190,7 +206,9 @@ void output_mapping_result(string output_file, vector<circuit>& logic_circuit_li
         for(auto& mapped: circuit.get_mapped_ram_list()){
             // map custom types to canonical BRAM types for printing only (no mutation)
             architectureType print_type = mapped.get_arc_type();
-            if(print_type == BRAM_CUSTOM){
+            if(op == NO_LUTRAM){
+                print_type = LUTRAM; // the checker numbers types from 1, so the only BRAM is type 1
+            }else if(print_type == BRAM_CUSTOM){
                 print_type = BRAM_8192; // type 2
             }else if(print_type == BRAM_CUSTOM_2){
                 print_type = BRAM_128K; // type 3
@@ -211,11 +229,14 @@ void output_my_area(string output_file, vector<circuit>& logic_circuit_list){
         cerr<<"Error: cannot write "<<output_file<<" (run from the repository root)"<<endl;
         exit(1);
     }
+    double log_sum = 0.0;
     for(auto& circuit: logic_circuit_list){
         int circuit_id = circuit.get_circuit_id();
         outs<<circuit_id<<" "<<circuit.get_circuit_area()<<"\n";
+        log_sum += log(circuit.get_circuit_area());
     }
     outs.close();
+    cout<<"Geometric Average Area: "<<exp(log_sum / logic_circuit_list.size())<<endl;
 }
 
 

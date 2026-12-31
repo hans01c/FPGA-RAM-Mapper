@@ -62,7 +62,7 @@ void construct_resource(vector<resource>& resource_list, operationType op, input
         if(op == WITH_LUTRAM){
             //insert LUTRAM resource
             vector<pair<unsigned int, unsigned int> > comb;
-            resource lut_resource = resource(LUTRAM, 2.0, 640, 640, 20, comb);
+            resource lut_resource = resource(LUTRAM, input_pack.get_lutram_ratio(), 640, 640, 20, comb);
             //directly insert, since only two combination available
             pair<unsigned int, unsigned int> comb1(64, 10);
             pair<unsigned int, unsigned int> comb2(32, 20);
@@ -97,462 +97,196 @@ void construct_resource(vector<resource>& resource_list, operationType op, input
     }
 }
 
-void perform_basic_circuit_mapper(vector<circuit>& logic_circuit_list, vector<resource>& resource_list){
-    for (auto& circuit: logic_circuit_list){
-        unsigned int existing_LB = circuit.get_circuit_lb_num();
-        unsigned int used_lutram = 0;
-        unsigned int used_8192bram = 0;
-        unsigned int used_128kbram = 0;
-        int id_count = 0;
-        double circuit_areatested = 0.0;
-        int logicram_count = 0;
-        
-        for(auto& logicram: circuit.get_logic_ram_list()){
-            // current cheapest mapped RAM for this current logic ram across all possible physical candidates
-            vector<mappedRam> cheapest_map_list;
-            double cheapest_area = DBL_MAX;
+namespace {
 
-            for(auto physical_candidate: resource_list){
-                if(physical_candidate.get_pram_type() == LUTRAM && logicram.get_lr_mode() == "TrueDualPort"){
-                    // lutram cannot support TDP
-                    continue;
-                }
+// Limits and area constants, in minimum-width transistor areas. They match the course checker.
+const unsigned int MAX_SERIES = 16;
+const unsigned int LUTS_PER_LB = 10;
+const double PLAIN_LB_AREA = 35000.0;
+const double LUTRAM_LB_AREA = 40000.0;
 
-                //iterate through all possible dw combinations of current physical candidate
-                for(auto dw_pair: physical_candidate.get_comb_list()){
-                    unsigned int curr_depth = dw_pair.first;
-                    unsigned curr_width = dw_pair.second;
+typedef long long ll;
 
-                    // Debug: print combinations for circuit 68 first RAM
-                    if(circuit.get_circuit_id() == 68 && logicram.get_lr_id() == 0 && physical_candidate.get_pram_type() == BRAM_8192){
-                        cout<<"  Checking combination: W="<<curr_width<<" D="<<curr_depth<<endl;
-                    }
+// One legal way to build a logical RAM from a physical RAM type
+struct candidate{
+    size_t type;            // index into resource_list
+    unsigned int depth;     // configuration of each physical block
+    unsigned int width;
+    unsigned int serial;
+    unsigned int parallel;
+    unsigned int luts;      // decoder and multiplexer LUTs
+    ll blocks;
+};
 
-                    if(curr_width == physical_candidate.get_max_width() && logicram.get_lr_mode() == "TrueDualPort"){
-                        //widest width is not available for TDP
-                        continue;
-                    }
+// Resources used by a whole circuit
+struct usage{
+    ll logic_blocks;        // LBs of the original circuit
+    ll luts;                // extra LUTs added by the mapping
+    vector<ll> blocks;      // physical RAMs used, per resource_list entry
 
-                    // SimpleDualPort, SinglePort, and TrueDualPort require width >= 2 for BRAM
-                    if(physical_candidate.get_pram_type() != LUTRAM && curr_width < 2 && 
-                       (logicram.get_lr_mode() == "SimpleDualPort" || logicram.get_lr_mode() == "SinglePort" || 
-                        logicram.get_lr_mode() == "TrueDualPort")){
-                        continue;
-                    }
-
-                    int mapper_id = id_count ++;
-                    //decide how to locate logic using physical candidate
-                    unsigned int p = 1;
-                    unsigned int s = 1;
-                    unsigned int num_luts = 0;
-                    if(logicram.get_lr_width() > curr_width){
-                        p = (unsigned int)ceil((double)logicram.get_lr_width()/(double)curr_width);
-                    }
-                    if(logicram.get_lr_depth() > curr_depth){
-                        s = (unsigned int)ceil((double)logicram.get_lr_depth()/(double)curr_depth);
-                        if (s > 64){
-                            //dont consider any solution that is 64x deeper
-                            continue;
-                        }
-                        //compute extra logic needed(num_of_luts) when in serial
-                        if(s <= 4){
-                            if(s == 2){
-                                num_luts = 1*logicram.get_lr_width() + 1;
-                            }else{
-                                num_luts = 1*logicram.get_lr_width() + s;
-                            }
-                        }else if(s <= 7){
-                            num_luts = 2*logicram.get_lr_width() + s;
-                        }else if(s <= 10){
-                            num_luts = 3*logicram.get_lr_width() + s;
-                        }else if(s <= 13){
-                            num_luts = 4*logicram.get_lr_width() + s;
-                        }else if(s <= 16){
-                            num_luts = 5*logicram.get_lr_width() + s;
-                        }else if(s <= 32){
-                            num_luts = 6*logicram.get_lr_width() + s;
-                        }else{
-                            num_luts = 7*logicram.get_lr_width() + s;
-                        }
-                    }
-                    if(logicram.get_lr_mode() == "TrueDualPort") {
-                        num_luts *= 2;
-                    }
-                    //test the area if use this pram, this combination
-                    unsigned int num_pram_plan = s * p;
-                    unsigned int extra_logic_LB = ceil((double)num_luts / 10.0);//MAGIC NUMBER HERE
-                    unsigned int LB_plan = 0; // total LB if use this pram
-                    unsigned int bram8192_plan = 0;
-                    unsigned int bram128k_plan = 0;
-                    if(physical_candidate.get_pram_type() == LUTRAM){
-                        LB_plan = existing_LB + used_lutram + num_pram_plan + extra_logic_LB;
-                    }else{
-                        LB_plan = existing_LB + used_lutram + extra_logic_LB;
-                        if(physical_candidate.get_pram_type() == BRAM_8192) {
-                            bram8192_plan = used_8192bram + num_pram_plan;
-                        }else {
-                            bram128k_plan = used_128kbram + num_pram_plan;
-                        }
-                    }
-
-                    unsigned int LBrequired_plan;
-                    if(LB_plan >= bram8192_plan * 10 && LB_plan >= bram128k_plan * 300){
-                        LBrequired_plan = LB_plan;
-                    }else if(bram8192_plan * 10 >= LB_plan && bram8192_plan * 10 >= bram128k_plan * 300){
-                        LBrequired_plan = bram8192_plan * 10;
-                    }else{
-                        LBrequired_plan = bram128k_plan * 300;
-                    }
-                    int required_8192 = floor((double)LBrequired_plan/(double)10);
-                    int required_128k = floor((double)LBrequired_plan/(double)300);
-                    double try_area = LBrequired_plan * 37500 + required_8192 * (9000 + 5 * 8192 + 90 * sqrt((double)8192) + 600 * 2 * 32)
-                            + required_128k * (9000 + 5 * 131072 + 90 * sqrt((double)131072) + 600 * 2 * 128);
-                    if(try_area < cheapest_area){
-                        if(try_area == 0){
-                            cout<<"Something went wrong, area should not be zero!!!"<<endl;
-                            exit(1);
-                        }
-                        cheapest_area = try_area;
-                        cheapest_map_list.insert(cheapest_map_list.begin(),
-                                mappedRam(logicram.get_lr_id(), mapper_id, num_luts,
-                                        s, p, physical_candidate.get_pram_type(),
-                                        logicram.get_lr_mode(), logicram.get_lr_depth(),
-                                        logicram.get_lr_width(), curr_depth, curr_width,
-                                        try_area));
-                    }
-                }// iterate through each combination of the same physical ram
-            }// iterate through all physical candidates, we have found the cheapset map for this logic ram
-
-            if(cheapest_map_list.empty()){
-                cout<<"No available mapped result found!!!"<<endl;
-                cout<<"Something went wrong"<<endl;
-                exit(1);
-            }
-            mappedRam cheapest_map = cheapest_map_list[0];
-            logic_circuit_list[circuit.get_circuit_id()].add_mapped_ram(cheapest_map);
-            existing_LB += ceil((double)(cheapest_map.get_additional_lut()) / 10.0);//MAGIC NUMBER HERE
-            if(cheapest_map.get_arc_type() == LUTRAM){
-                used_lutram += cheapest_map.get_serial() * cheapest_map.get_parallel();
-            }else if(cheapest_map.get_arc_type() == BRAM_8192){
-                used_8192bram += cheapest_map.get_serial() * cheapest_map.get_parallel();
-            }else{
-                used_128kbram += cheapest_map.get_serial() * cheapest_map.get_parallel();
-            }
-            logicram_count++;
-            
-            // Debug output for circuit 68
-            if(circuit.get_circuit_id() == 68 && logicram_count <= 3){
-                cout<<"Circuit 68 RAM "<<cheapest_map.get_ram_id()
-                    <<": Logical W="<<cheapest_map.get_logic_width()<<" D="<<cheapest_map.get_logic_depth()
-                    <<", Mapped W="<<cheapest_map.get_mapped_width()<<" D="<<cheapest_map.get_mapped_depth()
-                    <<", S="<<cheapest_map.get_serial()<<" P="<<cheapest_map.get_parallel()<<endl;
-            }
-            
-            if(logicram_count == circuit.get_logic_ram_list().size()){
-                circuit_areatested = cheapest_map.get_cost();
-                if(circuit_areatested == 0){
-                    cout<<"area got from mapped is zero!!!"<<endl;
-                    cout<<"Something went wrong"<<endl;
-                    exit(1);
-                }
-                //print for debug purpose: this current circuit info
-                cout<<"circuit: "<<circuit.get_circuit_id()<<" used LUTRAM: "<<used_lutram
-                <<", used 8192BRAM: "<<used_8192bram
-                <<", used 128k BRAM: "<<used_128kbram
-                <<", my tested area is: "<<circuit_areatested<<endl;
-            }
-        }// all logic ram in this circuit have been mapped
-        logic_circuit_list[circuit.get_circuit_id()].set_circuit_area(circuit_areatested);
+    void add(const candidate& c, int sign){
+        luts += sign * (ll)c.luts;
+        blocks[c.type] += sign * c.blocks;
     }
+};
+
+// LUTs needed for the decoder and output multiplexers of s blocks in series
+unsigned int stacking_luts(unsigned int s, unsigned int width, bool true_dual_port){
+    if(s <= 1) return 0;
+    unsigned int mux_luts_per_bit = s <= 4 ? 1 : s <= 7 ? 2 : s <= 10 ? 3 : s <= 13 ? 4 : 5;
+    unsigned int decoder_luts = (s == 2) ? 1 : s;
+    unsigned int luts = mux_luts_per_bit * width + decoder_luts;
+    return true_dual_port ? 2 * luts : luts;
 }
 
-/*void perform_advanced_core_mapper(vector<circuit>& logic_circuit_list, vector<resource>& resource_list, operationType op,
-        vector<unsigned int>ratio_list){
-    // Advanced mapper with op-aware behavior.
-    // For NO_LUTRAM, WITH_LUTRAM, and MB_WITH_LUTRAM, honor provided resources directly (no architecture search).
-    // This ensures outputs align with checker expectations for 8K/128K/LUTRAM types.
-    if(op == NO_LUTRAM || op == WITH_LUTRAM || op == MB_WITH_LUTRAM){
-        cout<<"\nAdvanced mapper: using provided resources for selected mode."<<endl;
-        perform_basic_core_mapper(logic_circuit_list, resource_list);
-        return;
+vector<candidate> list_candidates(logicRam& ram, vector<resource>& resource_list){
+    vector<candidate> result;
+    bool tdp = ram.get_lr_mode_enum() == TrueDualPort;
+    for(size_t t = 0; t < resource_list.size(); t++){
+        resource& res = resource_list[t];
+        if(tdp && res.get_pram_type() == LUTRAM) continue;     // LUTRAM cannot support TDP
+        for(auto& dw: res.get_comb_list()){
+            unsigned int depth = dw.first, width = dw.second;
+            if(tdp && width == res.get_max_width()) continue;  // widest width is not available for TDP
+            unsigned int s = (ram.get_lr_depth() + depth - 1) / depth;
+            unsigned int p = (ram.get_lr_width() + width - 1) / width;
+            if(s > MAX_SERIES) continue;
+            candidate c = {t, depth, width, s, p, stacking_luts(s, ram.get_lr_width(), tdp), (ll)s * p};
+            result.push_back(c);
+        }
+    }
+    return result;
+}
+
+// Smallest chip, in LBs, that holds the circuit. The chip has one RAM of each type per `ratio` LBs
+// (for LUTRAM: one LUTRAM-capable LB per `ratio` LBs), so any single resource can set its size.
+ll required_lbs(const usage& u, const vector<ll>& ratios, const vector<bool>& is_lutram){
+    ll logic = u.logic_blocks + (u.luts + LUTS_PER_LB - 1) / LUTS_PER_LB;
+    ll required = 0;
+    for(size_t t = 0; t < ratios.size(); t++){
+        if(is_lutram[t]) logic += u.blocks[t];                 // a LUTRAM occupies a logic block
+        required = max(required, u.blocks[t] * ratios[t]);
+    }
+    return max(required, logic);
+}
+
+double chip_area(ll lbs, vector<resource>& resource_list){
+    double lb_area = PLAIN_LB_AREA;
+    double bram_area = 0.0;
+    for(auto& res: resource_list){
+        if(res.get_pram_type() == LUTRAM){
+            lb_area += (LUTRAM_LB_AREA - PLAIN_LB_AREA) / res.get_ratio();
+        }else{
+            double bits = res.get_pram_size();
+            double one = 9000 + 5 * bits + 90 * ceil(sqrt(bits)) + 600 * 2 * (double)res.get_max_width();
+            bram_area += (double)(lbs / (ll)res.get_ratio()) * one;
+        }
+    }
+    return lbs * lb_area + bram_area;
+}
+
+} // namespace
+
+// Maps every circuit in two steps: a greedy pass, then simulated annealing over the whole circuit.
+// Chip area only grows with the number of LBs required, so both steps minimize that number.
+void perform_basic_circuit_mapper(vector<circuit>& logic_circuit_list, vector<resource>& resource_list){
+    vector<ll> ratios;
+    vector<bool> is_lutram;
+    for(auto& res: resource_list){
+        ratios.push_back((ll)res.get_ratio());
+        is_lutram.push_back(res.get_pram_type() == LUTRAM);
     }
 
-    // Strategy: For MB_WITH_LUTRAM, try candidate resource mixes and pick best geomean area
-    cout<<"\n=== Advanced Core Mapper: Finding Optimal RAM Architecture ===\n"<<endl;
-    
-    struct ArchConfig {
-        vector<resource> resources;
-        string description;
-        double geomean_area;
-    };
-    
-    vector<ArchConfig> candidate_architectures;
-    vector<pair<unsigned int, unsigned int>> empty_comb;
-    
-    // Helper lambda to evaluate a given architecture configuration
-    auto evaluate_architecture = [&](vector<resource>& test_resources, const string& desc) -> double {
-        // Create a copy of circuits to test on
-        vector<circuit> test_circuits = logic_circuit_list;
-        
-        // Run basic mapper on this architecture
-        for (auto& circ: test_circuits){
-            unsigned int existing_LB = circ.get_circuit_lb_num();
-            unsigned int used_lutram = 0;
-            unsigned int used_8192bram = 0;
-            unsigned int used_128kbram = 0;
-            int id_count = 0;
-            double circuit_areatested = 0.0;
+    for(auto& circuit: logic_circuit_list){
+        vector<logicRam>& rams = circuit.get_logic_ram_list();
+        vector<vector<candidate>> options;
+        vector<size_t> choice;
+        usage used = {(ll)circuit.get_circuit_lb_num(), 0, vector<ll>(resource_list.size(), 0)};
 
-            for(auto& logicram: circ.get_logic_ram_list()){
-                vector<mappedRam> cheapest_map_list;
-                double cheapest_area = DBL_MAX;
-
-                for(auto physical_candidate: test_resources){
-                    if(physical_candidate.get_pram_type() == LUTRAM && logicram.get_lr_mode() == "TrueDualPort"){
-                        continue;
-                    }
-
-                    for(auto dw_pair: physical_candidate.get_comb_list()){
-                        unsigned int curr_depth = dw_pair.first;
-                        unsigned curr_width = dw_pair.second;
-
-                        if(curr_width == physical_candidate.get_max_width() && logicram.get_lr_mode() == "TrueDualPort"){
-                            continue;
-                        }
-
-                        if(physical_candidate.get_pram_type() != LUTRAM && curr_width < 2 && 
-                           (logicram.get_lr_mode() == "SimpleDualPort" || logicram.get_lr_mode() == "SinglePort" || 
-                            logicram.get_lr_mode() == "TrueDualPort")){
-                            continue;
-                        }
-
-                        int mapper_id = id_count ++;
-                        unsigned int p = 1;
-                        unsigned int s = 1;
-                        unsigned int num_luts = 0;
-                        
-                        if(logicram.get_lr_width() > curr_width){
-                            p = (unsigned int)ceil((double)logicram.get_lr_width()/(double)curr_width);
-                        }
-                        if(logicram.get_lr_depth() > curr_depth){
-                            s = (unsigned int)ceil((double)logicram.get_lr_depth()/(double)curr_depth);
-                            if (s > 16){
-                                continue;
-                            }
-                            if(s <= 4){
-                                if(s == 2){
-                                    num_luts = 1*logicram.get_lr_width() + 1;
-                                }else{
-                                    num_luts = 1*logicram.get_lr_width() + s;
-                                }
-                            }else if(s <= 7){
-                                num_luts = 2*logicram.get_lr_width() + s;
-                            }else if(s <= 10){
-                                num_luts = 3*logicram.get_lr_width() + s;
-                            }else if(s <= 13){
-                                num_luts = 4*logicram.get_lr_width() + s;
-                            }else{
-                                num_luts = 5*logicram.get_lr_width() + s;
-                            }
-                        }
-                        if(logicram.get_lr_mode() == "TrueDualPort") {
-                            num_luts *= 2;
-                        }
-                        
-                        unsigned int num_pram_plan = s * p;
-                        unsigned int extra_logic_LB = ceil((double)num_luts / 10.0);
-                        unsigned int LB_plan = 0;
-                        unsigned int bram8192_plan = 0;
-                        unsigned int bram128k_plan = 0;
-                        
-                        if(physical_candidate.get_pram_type() == LUTRAM){
-                            LB_plan = existing_LB + used_lutram + num_pram_plan + extra_logic_LB;
-                        }else{
-                            LB_plan = existing_LB + used_lutram + extra_logic_LB;
-                            if(physical_candidate.get_pram_type() == BRAM_8192) {
-                                bram8192_plan = used_8192bram + num_pram_plan;
-                            }else {
-                                bram128k_plan = used_128kbram + num_pram_plan;
-                            }
-                        }
-
-                        unsigned int LBrequired_plan;
-                        if(LB_plan >= bram8192_plan * 10 && LB_plan >= bram128k_plan * 300){
-                            LBrequired_plan = LB_plan;
-                        }else if(bram8192_plan * 10 >= LB_plan && bram8192_plan * 10 >= bram128k_plan * 300){
-                            LBrequired_plan = bram8192_plan * 10;
-                        }else{
-                            LBrequired_plan = bram128k_plan * 300;
-                        }
-                        
-                        int required_8192 = floor((double)LBrequired_plan/(double)10);
-                        int required_128k = floor((double)LBrequired_plan/(double)300);
-                        double try_area = LBrequired_plan * 37500 + required_8192 * (9000 + 5 * 8192 + 90 * sqrt((double)8192) + 600 * 2 * 32)
-                                + required_128k * (9000 + 5 * 131072 + 90 * sqrt((double)131072) + 600 * 2 * 128);
-                        
-                        if(try_area < cheapest_area){
-                            if(try_area == 0){
-                                continue;
-                            }
-                            cheapest_area = try_area;
-                            cheapest_map_list.insert(cheapest_map_list.begin(),
-                                    mappedRam(logicram.get_lr_id(), mapper_id, num_luts,
-                                            s, p, physical_candidate.get_pram_type(),
-                                            logicram.get_lr_mode(), logicram.get_lr_depth(),
-                                            logicram.get_lr_width(), curr_depth, curr_width,
-                                            try_area));
-                        }
-                    }
-                }
-
-                if(cheapest_map_list.empty()){
-                    return DBL_MAX; // Invalid configuration
-                }
-                
-                mappedRam cheapest_map = cheapest_map_list[0];
-                existing_LB += ceil((double)(cheapest_map.get_additional_lut()) / 10.0);
-                
-                if(cheapest_map.get_arc_type() == LUTRAM){
-                    used_lutram += cheapest_map.get_serial() * cheapest_map.get_parallel();
-                }else if(cheapest_map.get_arc_type() == BRAM_8192){
-                    used_8192bram += cheapest_map.get_serial() * cheapest_map.get_parallel();
-                }else{
-                    used_128kbram += cheapest_map.get_serial() * cheapest_map.get_parallel();
-                }
-                
-                circuit_areatested = cheapest_map.get_cost();
+        // Step 1: greedy. Take the option needing the fewest LBs given everything mapped so far.
+        // Ties are common, so break them by the total share of the chip that is consumed.
+        for(auto& ram: rams){
+            options.push_back(list_candidates(ram, resource_list));
+            vector<candidate>& opts = options.back();
+            if(opts.empty()){
+                cerr<<"Error: circuit "<<circuit.get_circuit_id()<<" RAM "<<ram.get_lr_id()
+                    <<" cannot be mapped to this architecture"<<endl;
+                exit(1);
             }
-            circ.set_circuit_area(circuit_areatested);
+            size_t best = 0;
+            ll best_lbs = 0;
+            double best_share = 0.0;
+            for(size_t k = 0; k < opts.size(); k++){
+                used.add(opts[k], 1);
+                ll lbs = required_lbs(used, ratios, is_lutram);
+                used.add(opts[k], -1);
+                double share = opts[k].luts / (double)LUTS_PER_LB + (double)(opts[k].blocks * ratios[opts[k].type]);
+                if(k == 0 || lbs < best_lbs || (lbs == best_lbs && share < best_share)){
+                    best = k;
+                    best_lbs = lbs;
+                    best_share = share;
+                }
+            }
+            choice.push_back(best);
+            used.add(opts[best], 1);
         }
-        
-        // Calculate geometric mean
-        double product = 1.0;
-        for(auto& circ: test_circuits){
-            product *= circ.get_circuit_area();
+
+        // Step 2: simulated annealing. Move one random RAM to a random option; accept worse moves
+        // with a probability that falls as the temperature drops. The small second term gives a
+        // direction when a move does not change the number of LBs required.
+        auto cost = [&](const usage& u, ll lbs) -> double {
+            double total = u.luts / (double)LUTS_PER_LB;
+            for(size_t t = 0; t < ratios.size(); t++){
+                total += (double)(u.blocks[t] * (is_lutram[t] ? 1 : ratios[t]));
+            }
+            return lbs + 0.02 * total;
+        };
+        ll best_lbs = required_lbs(used, ratios, is_lutram);
+        vector<size_t> best_choice = choice;
+        double current = cost(used, best_lbs);
+        mt19937_64 rng(1);          // fixed seed: runs are repeatable
+        const ll moves = rams.empty() ? 0 : max((ll)200000, 3000 * (ll)rams.size());
+        const double t_start = max(1.0, best_lbs * 0.003), t_end = 0.05;
+        double temperature = t_start;
+        // Stop early once the RAMs add nothing to the size of the original circuit: that is optimal.
+        for(ll i = 0; i < moves && best_lbs > used.logic_blocks; i++){
+            if(i % 256 == 0) temperature = t_start * pow(t_end / t_start, (double)i / moves);
+            size_t r = rng() % rams.size();
+            size_t k = rng() % options[r].size();
+            if(k == choice[r]) continue;
+            used.add(options[r][choice[r]], -1);
+            used.add(options[r][k], 1);
+            ll lbs = required_lbs(used, ratios, is_lutram);
+            double next = cost(used, lbs);
+            if(next <= current || (rng() >> 11) * (1.0 / 9007199254740992.0) < exp((current - next) / temperature)){
+                choice[r] = k;
+                current = next;
+                if(lbs < best_lbs){
+                    best_lbs = lbs;
+                    best_choice = choice;
+                }
+            }else{
+                used.add(options[r][k], -1);
+                used.add(options[r][choice[r]], 1);
+            }
         }
-        return pow(product, 1.0 / test_circuits.size());
-    };
-    
-    // Test Configuration 1: Balanced BRAM sizes (16K + 128K + LUTRAM)
-    // Rationale: 16K provides better granularity than 8K for medium-sized RAMs
-    {
-        vector<resource> config1;
-        resource bram16k(BRAM_CUSTOM, 50.0, 16384, 16384, 32, empty_comb);
-        bram16k.pre_combination();
-        config1.push_back(bram16k);
-        
-        resource bram128k(BRAM_128K, 300.0, 131072, 131072, 128, empty_comb);
-        bram128k.pre_combination();
-        config1.push_back(bram128k);
-        
-        resource lutram(LUTRAM, 2.0, 640, 640, 20, empty_comb);
-        lutram.pre_combination();
-        config1.push_back(lutram);
-        
-        double geomean = evaluate_architecture(config1, "Config1: BRAM_16K + BRAM_128K + LUTRAM");
-        candidate_architectures.push_back({config1, "BRAM_16K(16384,16384,32) + BRAM_128K + LUTRAM", geomean});
-        cout<<"Config 1: BRAM_16K + BRAM_128K + LUTRAM => Geomean Area: "<<geomean<<endl;
+
+        double area = chip_area(best_lbs, resource_list);
+        vector<ll> totals(resource_list.size(), 0);
+        for(size_t r = 0; r < rams.size(); r++){
+            const candidate& c = options[r][best_choice[r]];
+            totals[c.type] += c.blocks;
+            circuit.add_mapped_ram(mappedRam(rams[r].get_lr_id(), (int)r, c.luts, c.serial, c.parallel,
+                    resource_list[c.type].get_pram_type(), rams[r].get_lr_mode(),
+                    rams[r].get_lr_depth(), rams[r].get_lr_width(), c.depth, c.width, area));
+        }
+        circuit.set_circuit_area(area);
+
+        cout<<"circuit: "<<circuit.get_circuit_id()<<" LBs required: "<<best_lbs;
+        for(size_t t = 0; t < totals.size(); t++){
+            cout<<", "<<(is_lutram[t] ? string("LUTRAM") : to_string(resource_list[t].get_pram_size()) + "-bit BRAM")
+                <<": "<<totals[t];
+        }
+        cout<<", area: "<<area<<endl;
     }
-    
-    // Test Configuration 2: Three different BRAM sizes (4K + 32K + 128K)
-    // Rationale: Wider range of sizes provides better coverage for different RAM sizes
-    {
-        vector<resource> config2;
-        resource bram4k(BRAM_CUSTOM, 20.0, 4096, 4096, 32, empty_comb);
-        bram4k.pre_combination();
-        config2.push_back(bram4k);
-        
-        resource bram32k(BRAM_CUSTOM_2, 100.0, 32768, 32768, 64, empty_comb);
-        bram32k.pre_combination();
-        config2.push_back(bram32k);
-        
-        resource bram128k(BRAM_128K, 300.0, 131072, 131072, 128, empty_comb);
-        bram128k.pre_combination();
-        config2.push_back(bram128k);
-        
-        double geomean = evaluate_architecture(config2, "Config2: BRAM_4K + BRAM_32K + BRAM_128K");
-        candidate_architectures.push_back({config2, "BRAM_4K(4096,4096,32) + BRAM_32K(32768,32768,64) + BRAM_128K", geomean});
-        cout<<"Config 2: BRAM_4K + BRAM_32K + BRAM_128K => Geomean Area: "<<geomean<<endl;
-    }
-    
-    // Test Configuration 3: 8K + 64K + LUTRAM
-    // Rationale: Powers of 2 sizing with LUTRAM for very small RAMs
-    {
-        vector<resource> config3;
-        resource bram8k(BRAM_8192, 10.0, 8192, 8192, 32, empty_comb);
-        bram8k.pre_combination();
-        config3.push_back(bram8k);
-        
-        resource bram64k(BRAM_CUSTOM, 200.0, 65536, 65536, 64, empty_comb);
-        bram64k.pre_combination();
-        config3.push_back(bram64k);
-        
-        resource lutram(LUTRAM, 2.0, 640, 640, 20, empty_comb);
-        lutram.pre_combination();
-        config3.push_back(lutram);
-        
-        double geomean = evaluate_architecture(config3, "Config3: BRAM_8K + BRAM_64K + LUTRAM");
-        candidate_architectures.push_back({config3, "BRAM_8K + BRAM_64K(65536,65536,64) + LUTRAM", geomean});
-        cout<<"Config 3: BRAM_8K + BRAM_64K + LUTRAM => Geomean Area: "<<geomean<<endl;
-    }
-    
-    // Test Configuration 4: 8K + 32K + LUTRAM 
-    // Rationale: Finer granularity in smaller range, good for designs with many small/medium RAMs
-    {
-        vector<resource> config4;
-        resource bram8k(BRAM_8192, 10.0, 8192, 8192, 32, empty_comb);
-        bram8k.pre_combination();
-        config4.push_back(bram8k);
-        
-        resource bram32k(BRAM_CUSTOM, 100.0, 32768, 32768, 64, empty_comb);
-        bram32k.pre_combination();
-        config4.push_back(bram32k);
-        
-        resource lutram(LUTRAM, 2.0, 640, 640, 20, empty_comb);
-        lutram.pre_combination();
-        config4.push_back(lutram);
-        
-        double geomean = evaluate_architecture(config4, "Config4: BRAM_8K + BRAM_32K + LUTRAM");
-        candidate_architectures.push_back({config4, "BRAM_8K + BRAM_32K(32768,32768,64) + LUTRAM", geomean});
-        cout<<"Config 4: BRAM_8K + BRAM_32K + LUTRAM => Geomean Area: "<<geomean<<endl;
-    }
-    
-    // Test Configuration 5: Wide width optimization (8K wide + 128K + LUTRAM)
-    // Rationale: Wider max width (64 for 8K) reduces parallel instantiation overhead
-    {
-        vector<resource> config5;
-        resource bram8k_wide(BRAM_CUSTOM, 10.0, 8192, 8192, 64, empty_comb);
-        bram8k_wide.pre_combination();
-        config5.push_back(bram8k_wide);
-        
-        resource bram128k(BRAM_128K, 300.0, 131072, 131072, 128, empty_comb);
-        bram128k.pre_combination();
-        config5.push_back(bram128k);
-        
-        resource lutram(LUTRAM, 2.0, 640, 640, 20, empty_comb);
-        lutram.pre_combination();
-        config5.push_back(lutram);
-        
-        double geomean = evaluate_architecture(config5, "Config5: BRAM_8K_WIDE + BRAM_128K + LUTRAM");
-        candidate_architectures.push_back({config5, "BRAM_8K_WIDE(8192,8192,64) + BRAM_128K + LUTRAM", geomean});
-        cout<<"Config 5: BRAM_8K_WIDE + BRAM_128K + LUTRAM => Geomean Area: "<<geomean<<endl;
-    }
-    
-    // Find best configuration
-    auto best_config = min_element(candidate_architectures.begin(), candidate_architectures.end(),
-        [](const ArchConfig& a, const ArchConfig& b) { return a.geomean_area < b.geomean_area; });
-    
-    cout<<"\n=== Best Architecture Found ==="<<endl;
-    cout<<"Description: "<<best_config->description<<endl;
-    cout<<"Geometric Mean Area: "<<best_config->geomean_area<<endl;
-    cout<<"\nEfficiency Explanation:"<<endl;
-    cout<<"This architecture provides optimal trade-off between:"<<endl;
-    cout<<"1. Granularity - Multiple RAM sizes reduce wasted capacity"<<endl;
-    cout<<"2. Width flexibility - Different max widths minimize parallel instantiation"<<endl;
-    cout<<"3. LUTRAM utilization - Small RAMs use logic efficiently"<<endl;
-    cout<<"4. Area overhead - Balanced resource allocation minimizes chip area"<<endl;
-    
-    // Apply best configuration to actual circuits
-    resource_list = best_config->resources;
-    perform_basic_core_mapper(logic_circuit_list, resource_list);
-}*/
+}
